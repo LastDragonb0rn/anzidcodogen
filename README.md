@@ -1,131 +1,222 @@
-# Public observer generator
-[![](https://jitpack.io/v/haizerdev/anzidcodogen.svg)](https://jitpack.io/#haizerdev/anzidcodogen)
+# anzidcodogen — Public Observer Generator
 
-Annotation proccessor for generate public observers(KSP implementation)
+[![Project Status: Unsupported](https://www.repostatus.org/badges/latest/unsupported.svg)](https://www.repostatus.org/#unsupported)
+[![JitPack](https://jitpack.io/v/haizerdev/anzidcodogen.svg)](https://jitpack.io/#haizerdev/anzidcodogen)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Kotlin](https://img.shields.io/badge/Kotlin-1.7.10-7F52FF?logo=kotlin&logoColor=white)
+![KSP](https://img.shields.io/badge/KSP-1.7.10--1.0.6-blue)
 
-KSP integration doc - https://github.com/google/ksp/blob/main/docs/quickstart.md
+> [!WARNING]
+> **This project is no longer maintained.**
+> The repository is archived and kept for reference only. No new features,
+> bug fixes or releases are planned. Feel free to fork it under the terms of
+> the [MIT License](LICENSE).
 
-Supported annotation PublicSharedFlow, PublicLiveData, PublicStateFlow
+A [KSP](https://github.com/google/ksp) annotation processor that generates
+read-only public accessors for private mutable observers in Android
+`ViewModel`s — so you no longer have to write the
+`private val _state` / `val state get() = _state` boilerplate by hand.
 
-Example:
+## Table of contents
 
-![image](https://user-images.githubusercontent.com/46586567/135762439-e910d9ec-f226-4013-a3f7-76a333c95bdd.png)
+- [Features](#features)
+- [How it works](#how-it-works)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Generated code](#generated-code)
+- [Project structure](#project-structure)
+- [Limitations](#limitations)
+- [License](#license)
 
-![image](https://user-images.githubusercontent.com/46586567/135758163-657b2a5a-19bb-49b4-a1e3-a2b0378895b8.png)
+## Features
 
+| Annotation           | Source field type      | Generated public type |
+|----------------------|------------------------|-----------------------|
+| `@PublicLiveData`    | `MutableLiveData<T>`   | `LiveData<T>`         |
+| `@PublicSharedFlow`  | `MutableSharedFlow<T>` | `SharedFlow<T>`       |
+| `@PublicStateFlow`   | `MutableStateFlow<T>`  | `StateFlow<T>`        |
 
-Step 1. Add the JitPack repository to your build file
+Every annotation accepts `isInternal: Boolean = false`. When set to `true`,
+the generated accessor is `internal` instead of `public`.
 
-Add it in your root build.gradle at the end of repositories:
+## How it works
 
-	allprojects {
-	    repositories {
-		maven { url 'https://jitpack.io' }
-	    }
-	}
-  Step 2. Add the dependency
+For each annotated private field `_name`, the processor generates a Kotlin
+extension property `name` on the owning class. The accessor reads the private
+field and exposes it through the read-only type (`asSharedFlow()` /
+`asStateFlow()` for flows). All accessors of one class are placed in a single
+file named `<ClassName>ObserverContainer.kt`.
 
-	dependencies {
-	     implementation 'com.github.haizerdev:anzidcodogen:1.0.0'
-	     ksp 'com.github.haizerdev:anzidcodogen:1.0.0'
-	}
-	
-Step 3. Please add the Kotlin-generated files folder to your source set. 
-This is done via sourceSets block in your module’s build.gradle. 
-The srcDir is the path to which the files were generated which was indicated by the kapt.kotlin.generated option.
-If you do not add this block, you’ll be flagged by a method not found error message in the IDE.
+## Installation
 
-    android {
-      ...
-         sourceSets {
-              applicationVariants.all { variant ->
-                  getByName(variant.name) {
-                      java.srcDirs += "${buildDir.absolutePath}/generated/ksp/${variant.name}/kotlin"
-                  }
-              }
-         }
+**1. Add the JitPack repository** to your root `build.gradle`:
+
+```groovy
+allprojects {
+    repositories {
+        maven { url 'https://jitpack.io' }
+    }
+}
+```
+
+**2. Apply the KSP plugin and add the dependency** to your module:
+
+```groovy
+plugins {
+    id 'com.google.devtools.ksp' version '1.7.10-1.0.6'
+}
+
+dependencies {
+    implementation 'com.github.haizerdev:anzidcodogen:1.0.0'
+    ksp 'com.github.haizerdev:anzidcodogen:1.0.0'
+}
+```
+
+See the official [KSP quickstart](https://github.com/google/ksp/blob/main/docs/quickstart.md)
+for more details on integrating KSP.
+
+**3. Add the generated sources to your source sets**, otherwise the IDE will
+not resolve the generated properties:
+
+```groovy
+android {
+    sourceSets {
+        applicationVariants.all { variant ->
+            getByName(variant.name) {
+                java.srcDirs += "${buildDir.absolutePath}/generated/ksp/${variant.name}/kotlin"
+            }
+        }
+    }
+}
+```
+
+## Usage
+
+Annotate private mutable fields whose names start with an underscore:
+
+```kotlin
+class MainViewModel : ViewModel() {
+
+    @PublicLiveData private val _test = MutableLiveData<String>()
+    @PublicSharedFlow private val _mutableEvent = MutableSharedFlow<Unit>()
+    @PublicSharedFlow(isInternal = true) private val _mutableEventNull = MutableSharedFlow<Unit?>()
+    @PublicStateFlow private val _mutableNull = MutableStateFlow<List<Unit?>>(emptyList())
+}
+```
+
+Then use the generated properties (without the underscore) from the outside:
+
+```kotlin
+viewModel.test.observe(viewLifecycleOwner) { value ->
+    Toast.makeText(requireContext(), value, Toast.LENGTH_LONG).show()
+}
+
+lifecycleScope.launch {
+    viewModel.mutableEvent.collect { /* ... */ }
+}
+```
+
+A full working sample is available in the [`app`](app) module.
+
+## Generated code
+
+<details>
+<summary><code>MainViewModelObserverContainer.kt</code></summary>
+
+```kotlin
+@file:AnzidGenerationCode(
+    value = ["Generated by Anzid company", "com.anzid.codegeneration.ksp.public_observer.PublicObserverProcessor"],
+    date = "Generated date: Mon Nov 08 00:16:14 MSK 2021"
+)
+
+package com.example.codogen.ui.main
+
+import com.anzid.annotation.AnzidGenerationCode
+import androidx.lifecycle.LiveData
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * @see MainViewModel._test
+ */
+@Suppress("UNCHECKED_CAST")
+val MainViewModel.test : LiveData<kotlin.String>
+    get() {
+        val observerPrivate = javaClass.getDeclaredField("_test")
+        observerPrivate.isAccessible = true
+        val observer = observerPrivate.get(this)
+
+        return observer as LiveData<kotlin.String>
     }
 
+/**
+ * @see MainViewModel._mutableNull
+ */
+@Suppress("UNCHECKED_CAST")
+val MainViewModel.mutableNull : StateFlow<kotlin.collections.List<kotlin.Unit?>>
+    get() {
+        val observerPrivate = javaClass.getDeclaredField("_mutableNull")
+        observerPrivate.isAccessible = true
+        val observer = observerPrivate.get(this)
 
-Example generated container: 
-    
-         @file:AnzidGenerationCode(
-            value = ["Generated by Anzid company", "com.anzid.codegeneration.ksp.public_observer.PublicObserverProcessor"],
-            date = "Generated date: Mon Nov 08 00:16:14 MSK 2021"
-         )
-    
-         package com.example.codogen.ui.main
-    
-         import com.anzid.annotation.AnzidGenerationCode
-         import androidx.lifecycle.LiveData
-         import kotlinx.coroutines.flow.SharedFlow
-         import kotlinx.coroutines.flow.StateFlow
-         import kotlinx.coroutines.flow.asSharedFlow
-         import kotlinx.coroutines.flow.asStateFlow
-    
-    
-         /**
-          * @see MainViewModel._test
-         */
-         @Suppress("UNCHECKED_CAST")
-         val MainViewModel.test : LiveData<kotlin.String>
-             get() {
-                 val observerPrivate = javaClass.getDeclaredField("_test")
-                 observerPrivate.isAccessible = true
-                 val observer = observerPrivate.get(this)
-    
-                 return observer as LiveData<kotlin.String>
-             }
-    
-         /**
-          * @see MainViewModel._mutableEventInternal2
-         */
-         @Suppress("UNCHECKED_CAST")
-         val MainViewModel.mutableEventInternal2 : LiveData<kotlin.String>
-             get() {
-                 val observerPrivate = javaClass.getDeclaredField("_mutableEventInternal2")
-                 observerPrivate.isAccessible = true
-                 val observer = observerPrivate.get(this)
-    
-                 return observer as LiveData<kotlin.String>
-             }
-    
-         /**
-          * @see MainViewModel._mutableNull
-         */
-         @Suppress("UNCHECKED_CAST")
-         val MainViewModel.mutableNull : StateFlow<kotlin.collections.List<kotlin.Unit?>>
-             get() {
-                 val observerPrivate = javaClass.getDeclaredField("_mutableNull")
-                 observerPrivate.isAccessible = true
-                 val observer = observerPrivate.get(this)
-    
-                 return (observer as kotlinx.coroutines.flow.MutableStateFlow<kotlin.collections.List<kotlin.Unit?>>).asStateFlow()
-             }
-    
-         /**
-          * @see MainViewModel._mutableEvent
-         */
-         @Suppress("UNCHECKED_CAST")
-         val MainViewModel.mutableEvent : SharedFlow<Unit>
-             get() {
-                 val observerPrivate = javaClass.getDeclaredField("_mutableEvent")
-                 observerPrivate.isAccessible = true
-                 val observer = observerPrivate.get(this)
-    
-                 return (observer as kotlinx.coroutines.flow.MutableSharedFlow<kotlin.Unit>).asSharedFlow()
-             }
-    
-         /**
-          * @see MainViewModel._mutableEventNull
-         */
-         @Suppress("UNCHECKED_CAST")
-         internal val MainViewModel.mutableEventNull : SharedFlow<kotlin.Unit?>
-             get() {
-                 val observerPrivate = javaClass.getDeclaredField("_mutableEventNull")
-                 observerPrivate.isAccessible = true
-                 val observer = observerPrivate.get(this)
-    
-                 return (observer as kotlinx.coroutines.flow.MutableSharedFlow<kotlin.Unit?>).asSharedFlow()
-             }
+        return (observer as kotlinx.coroutines.flow.MutableStateFlow<kotlin.collections.List<kotlin.Unit?>>).asStateFlow()
+    }
 
+/**
+ * @see MainViewModel._mutableEvent
+ */
+@Suppress("UNCHECKED_CAST")
+val MainViewModel.mutableEvent : SharedFlow<Unit>
+    get() {
+        val observerPrivate = javaClass.getDeclaredField("_mutableEvent")
+        observerPrivate.isAccessible = true
+        val observer = observerPrivate.get(this)
+
+        return (observer as kotlinx.coroutines.flow.MutableSharedFlow<kotlin.Unit>).asSharedFlow()
+    }
+
+/**
+ * @see MainViewModel._mutableEventNull
+ */
+@Suppress("UNCHECKED_CAST")
+internal val MainViewModel.mutableEventNull : SharedFlow<kotlin.Unit?>
+    get() {
+        val observerPrivate = javaClass.getDeclaredField("_mutableEventNull")
+        observerPrivate.isAccessible = true
+        val observer = observerPrivate.get(this)
+
+        return (observer as kotlinx.coroutines.flow.MutableSharedFlow<kotlin.Unit?>).asSharedFlow()
+    }
+```
+
+</details>
+
+Screenshots from the original sample:
+
+![Annotated ViewModel](https://user-images.githubusercontent.com/46586567/135762439-e910d9ec-f226-4013-a3f7-76a333c95bdd.png)
+
+![Generated container](https://user-images.githubusercontent.com/46586567/135758163-657b2a5a-19bb-49b4-a1e3-a2b0378895b8.png)
+
+## Project structure
+
+| Module                | Description                                                        |
+|-----------------------|--------------------------------------------------------------------|
+| `anzidannotation`     | Annotations (`@PublicLiveData`, `@PublicSharedFlow`, `@PublicStateFlow`) and helpers |
+| `anzidcodegeneration` | KSP `SymbolProcessor` built with [KotlinPoet](https://square.github.io/kotlinpoet/) |
+| `app`                 | Sample Android application                                         |
+
+## Limitations
+
+- The generated accessors use **Java reflection** (`getDeclaredField`) to read
+  the private field, which has a small runtime cost and requires the field
+  names to be kept if you use R8/ProGuard obfuscation.
+- Built against Kotlin 1.7.10 / KSP 1.7.10-1.0.6 / AGP 7.2.1; newer toolchains
+  were never tested.
+- The processor contains a debug logger that writes to a hard-coded Windows
+  path (`C:/anzid/codogen/logs.txt`).
+
+## License
+
+Distributed under the [MIT License](LICENSE).
